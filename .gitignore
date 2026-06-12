@@ -1,0 +1,30 @@
+# Secrets - never commit your real .env
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Database (generated locally by init_db.py)
+data/*.sqlite
+
+# Vector index (generated locally by build_index.py)
+data/chroma/
+
+# Query cache (generated at runtime)
+data/query_cache.json
+
+# Audit logs (generated at runtime)
+logs/*.jsonl
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

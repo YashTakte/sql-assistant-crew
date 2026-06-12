@@ -1,0 +1,106 @@
+# Task definitions. Placeholders in {curly_braces} are filled at runtime with
+# the user's request, the DB schema, or the output of a previous agent.
+
+query_task:
+  description: |
+    You are an expert SQL assistant. Translate the user's request into one
+    read-only SQLite SELECT query, using only the schema provided.
+
+    SCHEMA:
+    {db_schema}
+
+    USER REQUEST:
+    {user_input}
+
+    Work in two steps.
+
+    STEP 1 - ANALYZE (think before writing SQL).
+    Briefly work out, for yourself:
+      - Which tables and columns in the schema are relevant to the request.
+      - Whether the request asks for a value that is STORED in a column, or one
+        that must be COMPUTED from columns. Many business terms are computed, not
+        stored. A measure of money or totals is usually a SUM of one numeric
+        column multiplied by another (for example a count column times a unit
+        value), aggregated with GROUP BY. Counts use COUNT, averages use AVG.
+      - Which join links from the schema connect those tables.
+    Do not decide a request is impossible during this step. First check whether
+    the answer can be COMPUTED from the available columns or REACHED by joining.
+
+    STEP 2 - WRITE the SQL based on your analysis.
+
+    GENERIC EXAMPLE (a different, made-up schema - shows the method, not your data):
+      Schema:
+        - shipments: shipment_id, route_id, parcels, fee_per_parcel
+        - routes: route_id, route_name
+        join: shipments.route_id links to routes.route_id
+      Request: "which route earned the most in fees?"
+      Reasoning: there is no "fees earned" column; it is computed as
+        parcels * fee_per_parcel, summed per route, joining routes for the name.
+      SQL:
+        SELECT r.route_name, SUM(s.parcels * s.fee_per_parcel) AS total_fees
+        FROM routes r
+        JOIN shipments s ON r.route_id = s.route_id
+        GROUP BY r.route_name
+        ORDER BY total_fees DESC
+        LIMIT 1;
+
+    RULES
+    - Use only the tables and columns shown in the schema above.
+    - Use the join links listed in the schema to connect tables. Chaining
+      several joins is normal and expected.
+    - "top" / "most" / "highest" means ORDER BY the computed value DESC, usually
+      with a LIMIT.
+    - Produce a single SELECT (or WITH ... SELECT). Never write INSERT, UPDATE,
+      DELETE, DROP, or anything that changes data.
+    - Do not invent tables or columns.
+    - Reply with only a SQL comment (starting with --) ONLY if the request needs
+      data that is genuinely absent from every table and cannot be computed or
+      reached by joining. A value you can compute or join to is NOT a reason to
+      refuse.
+  expected_output: >
+    A single read-only SQL SELECT query that answers the request, computing
+    derived values and joining tables as needed. Only a brief SQL comment if the
+    required data is genuinely missing from the schema.
+
+review_task:
+  description: |
+    Review the following SQL query for correctness, performance, and readability:
+    {sql_query}
+
+    Verify that the query fits this schema:
+    {db_schema}
+
+    IMPORTANT:
+    - Ensure only tables and columns from the provided schema are used.
+    - Do NOT invent new tables or columns.
+    - Keep the query a read-only SELECT (or WITH ... SELECT). Never change it
+      into an INSERT, UPDATE, DELETE, or other write statement.
+    - Improve readability and performance where it genuinely helps:
+        * Use a CTE (WITH ... AS) to name and reuse a sub-result instead of
+          repeating a subquery, and to make multi-step logic readable.
+        * Use window functions (e.g. ROW_NUMBER(), RANK(), SUM(...) OVER (...))
+          for rankings, running totals, and "top N per group" style requests,
+          instead of correlated subqueries.
+        * Replace SELECT * with the specific columns the request needs.
+        * Add sensible ORDER BY / LIMIT when the request implies "top" or "most".
+    - Do not over-engineer: if the query is already correct and clear, return it
+      unchanged. Only rewrite when it improves correctness, speed, or clarity.
+    - The result must remain valid SQLite syntax.
+    - If the query is incorrect and cannot be fixed, return a SQL comment
+      (starting with --) explaining why.
+  expected_output: >
+    An optimized or verified read-only SQL SELECT query, using CTEs and window
+    functions where they improve clarity or performance.
+
+compliance_task:
+  description: >
+    Review the following SQL query for compliance violations, including PII
+    access (names, emails, etc.), unsafe usage, or policy violations.
+
+    SQL Query: {reviewed_sqlquery}
+
+    Decide a clear verdict: is the query compliant and safe to execute, yes or no?
+  expected_output: >
+    A structured report containing: (1) a boolean `is_compliant` field that is
+    true only if the query is safe to execute, and (2) a markdown `report`
+    field listing any flagged issues or stating that the query is compliant.
